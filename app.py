@@ -678,7 +678,23 @@ elif page == PAGES[5]:
         df_sa = run_sim_dataset(n_samp)
         fn    = [f for f in FEATURE_COLS if f in df_sa.columns][:6]
         bds   = [(float(df_sa[f].min()), float(df_sa[f].max())) for f in fn]
-        def _fn(X): return ml["ensemble"]["model"].predict(X)
+
+        # The ensemble model was trained on ALL of FEATURE_COLS (8 features), but
+        # the Sobol sweep above intentionally varies only the first 6 (for a
+        # readable plot). Any features left out of the sweep must be held fixed
+        # at a representative value (median) and re-attached, in the model's
+        # original training column order, before calling predict() — otherwise
+        # the StandardScaler raises "X has 6 features, but ... expecting 8".
+        fixed_cols = [f for f in FEATURE_COLS if f not in fn]
+        fixed_vals = {f: float(df_sa[f].median()) for f in fixed_cols}
+
+        def _fn(X):
+            Xdf = pd.DataFrame(X, columns=fn)
+            for f in fixed_cols:
+                Xdf[f] = fixed_vals[f]
+            Xdf = Xdf[FEATURE_COLS]  # reorder to match training feature order
+            return ml["ensemble"]["model"].predict(Xdf.values)
+
         sa = SensitivityAnalyzer(_fn, len(fn), fn, N=300)
         with st.spinner("Computing Sobol indices…"):
             sdf = sa.compute(bds)
